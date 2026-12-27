@@ -221,8 +221,10 @@ def generate_transactions(
 
 def _sample_seconds(count: int, rng: np.random.Generator) -> np.ndarray:
     """Sample seconds within a day using a weighted hourly activity profile."""
+    # One weight per hour, index 0 = 00:00-00:59. Traffic tapers off after
+    # 10 PM, is near zero from 1-5 AM, and peaks around 1 PM and 8 PM.
     weights = np.array(
-        [3, 0.05, 0.03, 0.03, 0.04, 0.1, 0.3, 0.7, 1, 1.2, 1.5, 1.8,
+        [0.3, 0.05, 0.03, 0.03, 0.04, 0.1, 0.3, 0.7, 1, 1.2, 1.5, 1.8,
          2.2, 3.2, 2.2, 1.8, 1.6, 1.8, 2.2, 3.0, 3.5, 2.5, 1.4, 0.7],
         dtype=float,
     )

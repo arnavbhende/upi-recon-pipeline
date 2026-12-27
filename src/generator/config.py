@@ -18,12 +18,17 @@ class GeneratorConfig:
     seed: int = 42
     output_dir: Path = Path("data")
     fee_percent: float = 0.0
-    rate_debited_but_failed: float = 0.005
+    # Every rate below is a fraction of the rows ELIGIBLE for that anomaly,
+    # not of all transactions. Most pools are large (all successful P2M rows),
+    # but two are small, so they need higher rates to produce enough examples:
+    # - DEBITED_BUT_FAILED only applies to FAILED rows (~3% of transactions)
+    # - DUPLICATE_REFUND only applies to REFUND rows (~2% of successful P2M)
+    rate_debited_but_failed: float = 0.12
     rate_missing_settlement: float = 0.005
     rate_amount_mismatch: float = 0.005
     rate_duplicate_app_txn: float = 0.005
     rate_duplicate_settlement: float = 0.005
-    rate_duplicate_refund: float = 0.005
+    rate_duplicate_refund: float = 0.20
     rate_orphan_bank_debit: float = 0.005
     rate_velocity: float = 0.005
     rate_high_amount: float = 0.005
