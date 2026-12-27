@@ -26,6 +26,28 @@ Stop the codespace when you finish working (**Code → Codespaces → … → St
 codespace**) to save free-tier hours. The same folder also opens locally with
 the VS Code *Dev Containers* extension wherever Docker is available.
 
+## Bronze layer (PySpark)
+
+`src/pipeline/bronze.py` copies the raw CSV files into Parquet under
+`data/bronze/`, exactly as they arrived: every column is kept as text, so bad
+values stay visible for the silver layer to clean. Each row gets lineage
+columns: `_source_file`, `_ingested_at` and `_batch_id`.
+
+Loading is incremental and idempotent. A manifest per source
+(`data/bronze/_manifests/`) remembers which raw files were loaded. A run loads
+only dates with new or changed files and overwrites just those date
+partitions, so running it twice never duplicates rows. Each file's header is
+checked against the expected columns in `src/pipeline/schemas.py`, and a
+mismatch stops the run.
+
+Run it in the Codespace (Spark needs Java):
+
+```bash
+python -m src.pipeline.bronze                 # load new or changed files
+python -m src.pipeline.bronze --full-refresh  # rebuild bronze from raw
+pytest tests/test_bronze.py
+```
+
 ## Running the generator
 
 Run it from the repository root:
