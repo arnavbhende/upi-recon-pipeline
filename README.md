@@ -81,7 +81,7 @@ never sees it (a test enforces this), so the scores are an honest measure.
 | Data generation | Python, NumPy, Faker |
 | Dashboard | Streamlit, Altair, pandas, PyArrow |
 | Orchestration | Apache Airflow 3.4 (LocalExecutor, Postgres) in Docker Compose |
-| Testing | pytest (72 tests) |
+| Testing | pytest (73 tests) |
 | Environment | GitHub Codespaces dev container: Python 3.12, Java 17, Docker |
 
 ## What each layer does
@@ -260,7 +260,7 @@ for local development only.
 python -m pytest -v
 ```
 
-72 tests cover the generator, every layer, the quality gate, the dashboard and
+73 tests cover the generator, every layer, the quality gate, the dashboard and
 the DAG. The gold tests run the whole pipeline on a small data set and check
 each rule's precision and recall. Spark tests are skipped where Java is not
 installed; the DAG tests run inside the Airflow container:
