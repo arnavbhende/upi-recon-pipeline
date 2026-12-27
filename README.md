@@ -111,6 +111,27 @@ python -m src.pipeline.evaluate
 python -m pytest tests/test_gold.py -v
 ```
 
+## Dashboard (Streamlit)
+
+`src/dashboard/app.py` is a Streamlit dashboard over the gold layer. It reads
+the Parquet files with pandas and pyarrow, so it needs no Spark and starts in
+seconds.
+
+- **Overview:** transactions, revenue leakage, fraud exposure, rows quarantined,
+  and money at risk per day
+- **Reconciliation / Fraud:** each check ranked by money at risk or by count,
+  and the users with the most fraud alerts
+- **Data quality:** why rows were quarantined, per source
+- **Detection accuracy:** precision and recall per check against the ground truth
+- **Exceptions:** search by RRN or VPA, filter by check, download as CSV
+
+```bash
+streamlit run src/dashboard/app.py
+```
+
+In a Codespace, port 8501 opens in the browser by itself. `tests/test_dashboard.py`
+tests the numbers and renders the page on sample data, without Spark.
+
 ## Running the generator
 
 Run it from the repository root:
