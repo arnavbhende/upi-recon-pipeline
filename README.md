@@ -6,6 +6,28 @@ It deliberately injects reconciliation mismatches, fraud patterns, and data
 quality defects. No real bank, app, or payment handle is used.
 The generator supports Python 3.10 and later.
 
+## Development environment (GitHub Codespaces)
+
+The recommended setup is a GitHub Codespace, defined in
+`.devcontainer/devcontainer.json`. It provides Linux with Python 3.12,
+Java 17 (needed by Spark), PySpark and a Docker engine, and installs
+`requirements.txt` automatically on first start.
+
+1. On the repository page, click **Code → Codespaces → Create codespace**.
+2. Wait for the first build to finish (a few minutes, only the first time).
+3. Check the tools in the terminal:
+
+```bash
+python --version && java -version && docker --version
+python -c "import pyspark; print(pyspark.__version__)"
+```
+
+Stop the codespace when you finish working (**Code → Codespaces → … → Stop
+codespace**) to save free-tier hours. The same folder also opens locally with
+the VS Code *Dev Containers* extension wherever Docker is available.
+
+## Running the generator
+
 Run it from the repository root:
 
 ```powershell

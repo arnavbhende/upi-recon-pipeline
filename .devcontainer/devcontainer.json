@@ -1,0 +1,42 @@
+// Dev container for GitHub Codespaces (also works with VS Code "Dev Containers").
+// It gives every machine the same Linux setup: Python 3.12 for the code,
+// Java 17 for Spark, and Docker for running Spark/Airflow in containers later.
+{
+  "name": "upi-recon-pipeline",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+
+  "features": {
+    // Spark runs on the JVM; PySpark 4.x needs Java 17 or 21.
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "17",
+      "jdkDistro": "tem"
+    },
+    // A Docker engine inside the codespace, so `docker` and `docker compose` work.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+
+  // Spark is memory hungry: ask for the 2-core / 8 GB machine (the free-tier default).
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "8gb"
+  },
+
+  // Runs once, when the codespace is first created.
+  "postCreateCommand": "pip install --upgrade pip && pip install -r requirements.txt",
+
+  // Spark's web UI shows running jobs and stages; useful for learning and debugging.
+  "forwardPorts": [4040],
+  "portsAttributes": {
+    "4040": { "label": "Spark UI", "onAutoForward": "silent" }
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-azuretools.vscode-docker",
+        "mechatroner.rainbow-csv"
+      ]
+    }
+  }
+}
