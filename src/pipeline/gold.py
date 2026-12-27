@@ -31,6 +31,8 @@ from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
 
 from src.pipeline.gold_checks import ALL_CHECKS, DAILY_SUMMARY_SQL
+from src.pipeline.schemas import PARTITIONED_SOURCES
+from src.pipeline.silver_rules import settlements as settlement_rules
 from src.pipeline.spark import get_spark
 
 LOGGER = logging.getLogger("gold")
@@ -60,6 +62,25 @@ def _read(spark: SparkSession, path: Path) -> DataFrame:
     return spark.read.parquet(str(path))
 
 
+def _read_settlements(spark: SparkSession, path: Path) -> DataFrame:
+    """Silver settlements, or an empty table with the same columns.
+
+    Settlements arrive one day after the payment (T+1), so on the very first
+    day of a daily run there are none yet. That is normal, not an error: every
+    payment is simply unsettled so far, and the next day's rebuild sees them.
+    """
+    if _has_data(path):
+        return spark.read.parquet(str(path))
+    LOGGER.warning("%s has no data yet (settlements arrive T+1); using an empty table", path)
+    raw = StructType(
+        [StructField(name, StringType()) for name in PARTITIONED_SOURCES["settlements"]]
+    )
+    rules = settlement_rules()
+    return spark.createDataFrame([], raw).select(
+        *[expression.alias(name) for name, expression in rules.typed.items()]
+    )
+
+
 def register_views(spark: SparkSession, silver_dir: Path, quarantine_dir: Path) -> DataFrame:
     """Create the SQL views the checks use. Returns the (cached) app view."""
     app = _read(spark, silver_dir / "app_transactions").withColumn(
@@ -69,7 +90,7 @@ def register_views(spark: SparkSession, silver_dir: Path, quarantine_dir: Path) 
     app = app.cache()
     app.createOrReplaceTempView("app")
     _read(spark, silver_dir / "bank_debits").createOrReplaceTempView("bank")
-    _read(spark, silver_dir / "settlements").createOrReplaceTempView("settlements")
+    _read_settlements(spark, silver_dir / "settlements").createOrReplaceTempView("settlements")
     _read(spark, silver_dir / "master" / "users").createOrReplaceTempView("users")
     _read(spark, silver_dir / "master" / "merchants").createOrReplaceTempView("merchants")
 

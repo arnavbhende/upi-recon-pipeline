@@ -150,3 +150,26 @@ def test_evaluate_through_date_scores_only_earlier_days(pipeline):
     for row in scores:
         if row["anomaly_category"] == "RECON":
             assert row["false_positives"] == 0, row
+
+
+def test_gold_runs_on_the_first_day_before_any_settlement(pipeline, tmp_path):
+    """Day 1 of a daily run has no settlements yet (they arrive T+1)."""
+    from datetime import date
+
+    from src.pipeline.bronze import run_bronze
+    from src.pipeline.gold import run_gold
+    from src.pipeline.land import land_day
+    from src.pipeline.silver import run_silver
+
+    spark, root, _, _ = pipeline
+    day1 = tmp_path / "data"
+    land_day(date(2026, 12, 1), source_dir=root / "raw", raw_dir=day1 / "raw")
+    run_bronze(spark, day1 / "raw", day1 / "bronze")
+    run_silver(spark, day1 / "bronze", day1 / "silver", day1 / "quarantine")
+    assert not any((day1 / "silver" / "settlements").rglob("*.parquet"))
+
+    result = run_gold(spark, day1 / "silver", day1 / "quarantine", day1 / "gold")
+
+    assert sum(result.flagged.values()) > 0
+    summary = spark.read.parquet(str(day1 / "gold" / "daily_summary")).toPandas()
+    assert len(summary) == 1
