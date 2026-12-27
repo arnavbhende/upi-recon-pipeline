@@ -75,6 +75,42 @@ python -m src.pipeline.silver --full-refresh  # rebuild silver and quarantine
 python -m pytest tests/test_silver.py -v
 ```
 
+## Gold layer: reconciliation and fraud detection (Spark SQL)
+
+`src/pipeline/gold.py` runs the checks in `src/pipeline/gold_checks.py`, each
+written as one Spark SQL query over the silver tables, and writes:
+
+- `data/gold/exceptions/`: one row per flagged transaction and problem, with
+  the money involved (`amount_at_risk`) and a readable reason.
+- `data/gold/daily_summary/`: per day, transaction volume, reconciliation
+  exceptions, fraud alerts, revenue leakage, fraud exposure and quarantined rows.
+
+| Check | Type | How it is found |
+|---|---|---|
+| `DEBITED_BUT_FAILED` | Reconciliation | App says FAILED, bank says DEBITED (join) |
+| `MISSING_SETTLEMENT` | Reconciliation | Successful debited P2M with no settlement, once T+1 has passed (anti join) |
+| `AMOUNT_MISMATCH` | Reconciliation | Settled amount ≠ payment amount (refunds settle as negative) |
+| `DUPLICATE_APP_TXN` | Reconciliation | Silver found the same record more than once |
+| `DUPLICATE_SETTLEMENT` | Reconciliation | One payment settled more than once (`GROUP BY ... HAVING`) |
+| `DUPLICATE_REFUND` | Reconciliation | One payment refunded more than once (window count) |
+| `ORPHAN_BANK_DEBIT` | Reconciliation | Bank debit the app has no record of (anti join) |
+| `VELOCITY` | Fraud | 15+ payments by one user within 10 minutes (sliding `RANGE` window) |
+| `HIGH_AMOUNT` | Fraud | Above 10x the user's average **and** in the top 1% for its category |
+| `ODD_HOURS` | Fraud | INR 25,000+ between 1 and 5 AM by a user who is normally active by day |
+| `MULE_ACCOUNT` | Fraud | 20+ brand-new accounts paying the same person on one day |
+
+Gold is rebuilt in full each run, because reconciliation compares records
+across days (payments settle the next day, refunds come later).
+
+`src/pipeline/evaluate.py` is the only code that reads the ground truth. It
+scores every check (precision and recall) and saves `data/gold/evaluation.csv`.
+
+```bash
+python -m src.pipeline.gold
+python -m src.pipeline.evaluate
+python -m pytest tests/test_gold.py -v
+```
+
 ## Running the generator
 
 Run it from the repository root:
