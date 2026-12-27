@@ -48,6 +48,33 @@ python -m src.pipeline.bronze --full-refresh  # rebuild bronze from raw
 pytest tests/test_bronze.py
 ```
 
+## Silver layer (PySpark)
+
+`src/pipeline/silver.py` turns bronze into clean, typed data under
+`data/silver/`, using the rules in `src/pipeline/silver_rules.py`:
+
+- **Repairs what is safe to repair** (e.g. `" success "` → `SUCCESS`,
+  `"Rs. 120.00"` → `120.00`) and records each repair in `_dq_fixes`.
+- **Quarantines what cannot be repaired** (missing payer or amount, negative
+  amount, unreadable timestamp, unknown status) under `data/quarantine/`,
+  keeping the original raw values and the reasons in `_dq_errors`.
+- **Converts types**: amounts to `decimal(12,2)`, timestamps and dates to real
+  timestamp/date columns. It uses `try_cast`/`try_to_timestamp`, because Spark 4
+  runs in ANSI mode, where a bad value in a normal cast stops the job.
+- **Collapses exact duplicate rows** into one, keeping the number of copies in
+  `_duplicate_count`, so reconciliation can still report them.
+
+Silver only checks each row on its own; checks across sources belong to
+reconciliation. Like bronze, it is incremental: a state file per source
+(`data/silver/_state/`) remembers which bronze load of each date was
+processed, and only changed dates are rebuilt.
+
+```bash
+python -m src.pipeline.silver                 # process changed bronze dates
+python -m src.pipeline.silver --full-refresh  # rebuild silver and quarantine
+python -m pytest tests/test_silver.py -v
+```
+
 ## Running the generator
 
 Run it from the repository root:
