@@ -123,3 +123,30 @@ def test_gold_never_reads_the_ground_truth():
         source = (Path("src/pipeline") / module).read_text(encoding="utf-8")
         assert "anomalies.csv" not in source
         assert "ground_truth" not in source
+
+
+def test_evaluate_through_date_scores_only_earlier_days(pipeline):
+    """The daily Airflow run scores only days whose data is complete."""
+    from datetime import date
+
+    from src.pipeline.evaluate import evaluate
+
+    spark, root, _, full = pipeline
+    truth = pd.read_csv(root / "ground_truth" / "anomalies.csv", dtype=str)
+    planted = truth[
+        truth["anomaly_category"].isin(["RECON", "FRAUD"]) & (truth["injected_date"] <= "2026-12-01")
+    ]
+    expected_real = len(planted.drop_duplicates(["rrn", "anomaly_type"]))
+
+    scores = evaluate(
+        spark, root / "ground_truth" / "anomalies.csv", root / "gold", root / "quarantine",
+        through_date=date(2026, 12, 1),
+    )
+    by_type = {row["anomaly_type"]: row for row in scores}
+    total = by_type["ALL_RECON_AND_FRAUD"]
+    assert total["true_positives"] + total["false_negatives"] == expected_real
+    assert total["true_positives"] < full["ALL_RECON_AND_FRAUD"]["true_positives"]
+    # Reconciliation checks stay exact on a partial window.
+    for row in scores:
+        if row["anomaly_category"] == "RECON":
+            assert row["false_positives"] == 0, row

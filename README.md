@@ -4,7 +4,8 @@ An end-to-end data engineering project in **PySpark**: it ingests three
 independent UPI payment feeds (the payment app, the bank and the merchant
 settlement file), cleans them, **reconciles** them against each other to find
 lost or wrongly paid money, flags **fraud patterns**, and shows the results on
-a **Streamlit dashboard**. Every check is scored against a known answer key.
+a **Streamlit dashboard**. **Apache Airflow** runs it one day at a time, in
+Docker. Every check is scored against a known answer key.
 
 > **All data is synthetic.** A seeded generator in this repository creates
 > fictional users, merchants, banks and payments, and plants known problems in
@@ -26,6 +27,8 @@ Money flagged in that run: **₹3.83 crore** of revenue leakage
 (reconciliation) and **₹12.28 crore** of fraud exposure. Precision means
 "when it raises an alert, how often is it right"; recall means "of all planted
 problems, how many did it catch".
+
+![Dashboard: headline numbers and detection accuracy](docs/images/dashboard-overview.png)
 
 ## The problem
 
@@ -77,7 +80,8 @@ never sees it (a test enforces this), so the scores are an honest measure.
 | Storage | Parquet, partitioned by date (medallion: bronze, silver, gold) |
 | Data generation | Python, NumPy, Faker |
 | Dashboard | Streamlit, Altair, pandas, PyArrow |
-| Testing | pytest (63 tests) |
+| Orchestration | Apache Airflow 3.4 (LocalExecutor, Postgres) in Docker Compose |
+| Testing | pytest (72 tests) |
 | Environment | GitHub Codespaces dev container: Python 3.12, Java 17, Docker |
 
 ## What each layer does
@@ -152,6 +156,32 @@ pandas, so it needs no Spark and opens in about a second.
 - **Detection accuracy:** precision and recall for every check
 - **Exceptions:** search by RRN or VPA, filter by check, download as CSV
 
+![Where the money leaks: reconciliation checks ranked by money at risk](docs/images/reconciliation.png)
+
+![Precision and recall for every check](docs/images/detection-accuracy.png)
+
+### Orchestration: Airflow
+
+[`airflow/dags/upi_recon_daily.py`](airflow/dags/upi_recon_daily.py) runs the
+pipeline once per day of data, in Docker ([`compose.yaml`](compose.yaml)):
+
+```text
+land_files -> bronze -> silver -> quality_gate -> gold -> evaluate
+```
+
+- **land_files** ([`land.py`](src/pipeline/land.py)) copies one day of files
+  from `data/source/` into `data/raw/`, the way upstream systems would deliver
+  them, so bronze's incremental loading gets real daily work to do.
+- **quality_gate** ([`quality_gate.py`](src/pipeline/quality_gate.py)) fails
+  the run if more than 1% of a day's rows were quarantined, before gold builds
+  reports from bad data. It is never retried: bad input does not fix itself.
+- **evaluate** scores only up to the previous day, because today's
+  settlements arrive tomorrow (`--through-date`).
+- **Backfill:** the DAG covers 1–8 December 2026 with `catchup=True` and
+  `max_active_runs=1`, so switching it on processes the days in order.
+- Every task is one of the project's CLI commands, so each Spark job runs in
+  its own process and frees its memory when it ends.
+
 ## Design decisions
 
 - **Fix or quarantine, never drop.** Every input row ends up either in silver
@@ -167,6 +197,9 @@ pandas, so it needs no Spark and opens in about a second.
   look like a normal booking. This trade-off is deliberate and documented.
 - **Spark only where it pays off.** The pipeline uses Spark for the large
   feeds. The dashboard reads the small, aggregated gold tables with pandas.
+- **Stop bad data early.** Silver quarantines bad rows one by one. A whole
+  day with too many bad rows means a broken delivery, so the Airflow run stops
+  at the quality gate instead of publishing misleading numbers.
 - **Reproducible environment.** The dev container pins Python, Java and all
   packages, so the project runs the same on any machine through Codespaces.
 
@@ -197,15 +230,44 @@ above can be reproduced.
 Outside Codespaces you need Python 3.10+ and Java 17 for Spark; the generator
 and dashboard also run without Java.
 
+### Run it daily with Airflow
+
+Instead of running the steps by hand, let Airflow deliver and process one day
+at a time:
+
+```bash
+# 1. Generate the source data that Airflow will "deliver" day by day
+python -m src.generator.main --start-date 2026-12-01 --days 7 --txns-per-day 50000 --seed 42 --output-dir data/source
+
+# 2. Start Airflow (the first build takes a few minutes)
+docker compose up -d --build
+
+# 3. Open the Airflow UI on port 8080, switch on upi_recon_daily,
+#    and watch it backfill 1 to 8 December. Then open the dashboard.
+streamlit run src/dashboard/app.py
+
+# Stop Airflow when you finish
+docker compose down
+```
+
+Start from an empty `data/raw/` (and no bronze, silver or gold), so the
+Airflow runs build everything themselves. The UI has no login: this setup is
+for local development only.
+
 ## Tests
 
 ```bash
 python -m pytest -v
 ```
 
-63 tests cover the generator, every layer and the dashboard. The gold tests
-run the whole pipeline on a small data set and check each rule's precision and
-recall. The Spark tests are skipped automatically where Java is not installed.
+72 tests cover the generator, every layer, the quality gate, the dashboard and
+the DAG. The gold tests run the whole pipeline on a small data set and check
+each rule's precision and recall. Spark tests are skipped where Java is not
+installed; the DAG tests run inside the Airflow container:
+
+```bash
+docker compose exec -w /opt/project airflow python -m pytest tests/test_dag.py -v
+```
 
 ## Project structure
 
@@ -213,17 +275,19 @@ recall. The Spark tests are skipped automatically where Java is not installed.
 src/
   generator/        synthetic data: entities, payments, planted anomalies
   pipeline/
+    land.py         delivers one day of source files (used by Airflow)
     bronze.py       raw CSV -> Parquet, incremental
     silver.py       typing, repairs, quarantine, de-duplication
     silver_rules.py data quality rules per source
     gold_checks.py  the 11 checks as Spark SQL
     gold.py         runs the checks, writes exceptions and daily summary
+    quality_gate.py stops a day's run when too many rows are bad
     evaluate.py     precision / recall against the ground truth
   dashboard/        Streamlit app and its data loading
+airflow/
+  dags/             the daily DAG
+  Dockerfile        Airflow image with Java and PySpark
+compose.yaml        Airflow + Postgres
 tests/              pytest suite
 .devcontainer/      Codespaces environment (Python 3.12, Java 17, Docker)
 ```
-
-## Next steps
-
-- Schedule the pipeline daily with **Apache Airflow** in Docker.

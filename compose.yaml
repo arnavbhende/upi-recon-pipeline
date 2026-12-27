@@ -1,0 +1,52 @@
+# Airflow for this project: one Airflow container (scheduler, API server and UI
+# via `airflow standalone`) and a Postgres database for Airflow's metadata.
+# Local development only: the password is fixed and the UI has no login.
+#
+#   docker compose up -d --build     start (first build takes a few minutes)
+#   docker compose logs -f airflow   follow the logs
+#   docker compose down              stop (add -v to also delete Airflow's database)
+name: upi-recon
+
+services:
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 10
+
+  airflow:
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    command: standalone
+    # Run as the Codespace user (uid 1000), so files written to data/ stay editable.
+    user: "${AIRFLOW_UID:-1000}:0"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/project/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      # Local only: open the UI without a login.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+      # Spark jobs are heavy for a 2-core machine: one task at a time.
+      AIRFLOW__CORE__PARALLELISM: "1"
+      PROJECT_DIR: /opt/project
+    volumes:
+      # The repository itself: DAGs, code and data/ are shared with the Codespace,
+      # so the dashboard sees what Airflow writes.
+      - .:/opt/project
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  airflow-db:

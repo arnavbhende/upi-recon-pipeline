@@ -28,11 +28,12 @@
   "postCreateCommand": "pip install --upgrade pip && pip install -r requirements.txt",
 
   // Spark's web UI shows running jobs and stages; useful for learning and debugging.
-  // 8501 is the Streamlit dashboard (streamlit run src/dashboard/app.py).
-  "forwardPorts": [4040, 8501],
+  // 8501 is the Streamlit dashboard, 8080 the Airflow UI (docker compose up).
+  "forwardPorts": [4040, 8501, 8080],
   "portsAttributes": {
     "4040": { "label": "Spark UI", "onAutoForward": "silent" },
-    "8501": { "label": "Dashboard", "onAutoForward": "openBrowser" }
+    "8501": { "label": "Dashboard", "onAutoForward": "openBrowser" },
+    "8080": { "label": "Airflow", "onAutoForward": "notify" }
   },
 
   "customizations": {

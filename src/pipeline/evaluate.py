@@ -14,12 +14,18 @@ For every anomaly type:
 The DQ_QUARANTINE row scores silver: did the rows that cannot be repaired end
 up in quarantine?
 
+--through-date scores only days the pipeline has fully seen. The daily Airflow
+run uses it: after landing day D, the settlements for day D have not arrived
+yet (they come on D+1), so the run scores everything up to D-1. A real problem
+counts by the day it was planted; a false alarm by its transaction date.
+
 Run from the repository root (inside the Codespace), after gold:
     python -m src.pipeline.evaluate
 """
 
 import argparse
 import logging
+from datetime import date
 from pathlib import Path
 
 from pyspark.sql import SparkSession
@@ -76,6 +82,7 @@ def evaluate(
     gold_dir: Path = Path("data/gold"),
     quarantine_dir: Path = Path("data/quarantine"),
     output: Path | None = None,
+    through_date: date | None = None,
 ) -> list[dict]:
     """Return one score row per anomaly type, and optionally save them as CSV."""
     truth = spark.read.option("header", True).csv(str(ground_truth))
@@ -85,21 +92,35 @@ def evaluate(
     for source in ("app_transactions", "bank_debits"):
         path = Path(quarantine_dir) / source
         if path.exists() and any(path.rglob("*.parquet")):
-            rrns = spark.read.parquet(str(path)).select("rrn")
+            rrns = spark.read.parquet(str(path)).select("rrn", F.to_date("date").alias("seen_date"))
             quarantined = rrns if quarantined is None else quarantined.unionByName(rrns)
 
     dq_label = [F.lit("DQ").alias("anomaly_category"), F.lit("DQ_QUARANTINE").alias("anomaly_type")]
+    planted = F.to_date("injected_date").alias("planted_date")
     real = truth.where(F.col("anomaly_category").isin("RECON", "FRAUD")).select(
-        "rrn", "anomaly_category", "anomaly_type"
+        "rrn", "anomaly_category", "anomaly_type", planted
     ).unionByName(
-        truth.where(F.col("anomaly_type").isin(*UNFIXABLE_DQ_TYPES)).select("rrn", *dq_label)
+        truth.where(F.col("anomaly_type").isin(*UNFIXABLE_DQ_TYPES)).select("rrn", *dq_label, planted)
+    ).groupBy("rrn", "anomaly_category", "anomaly_type").agg(F.min("planted_date").alias("planted_date"))
+    flagged = exceptions.select(
+        "rrn", "anomaly_category", "anomaly_type", F.col("txn_date").alias("seen_date")
     )
-    flagged = exceptions.select("rrn", "anomaly_category", "anomaly_type")
     if quarantined is not None:
-        flagged = flagged.unionByName(quarantined.select("rrn", *dq_label))
+        flagged = flagged.unionByName(quarantined.select("rrn", *dq_label, "seen_date"))
 
-    real.distinct().createOrReplaceTempView("truth")
-    flagged.distinct().createOrReplaceTempView("flagged")
+    if through_date is not None:
+        cutoff = F.lit(str(through_date)).cast("date")
+        # A flagged real problem is dated by when it was planted, a false alarm by its own date.
+        flagged = (
+            flagged.alias("f")
+            .join(real.alias("t"), ["rrn", "anomaly_type"], "left")
+            .where(F.coalesce(F.col("t.planted_date"), F.col("f.seen_date")) <= cutoff)
+            .select("rrn", F.col("f.anomaly_category").alias("anomaly_category"), "anomaly_type")
+        )
+        real = real.where(F.col("planted_date") <= cutoff)
+
+    real.select("rrn", "anomaly_category", "anomaly_type").distinct().createOrReplaceTempView("truth")
+    flagged.select("rrn", "anomaly_category", "anomaly_type").distinct().createOrReplaceTempView("flagged")
     scores = spark.sql(SCORE_SQL)
     scores.show(50, truncate=False)
 
@@ -117,12 +138,19 @@ def main() -> None:
     parser.add_argument("--gold-dir", type=Path, default=Path("data/gold"))
     parser.add_argument("--quarantine-dir", type=Path, default=Path("data/quarantine"))
     parser.add_argument("--output", type=Path, default=Path("data/gold/evaluation.csv"))
+    parser.add_argument(
+        "--through-date", type=date.fromisoformat, default=None,
+        help="Score only problems up to this day (YYYY-MM-DD). Default: all days.",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     spark = get_spark("evaluate")
     try:
-        evaluate(spark, args.ground_truth, args.gold_dir, args.quarantine_dir, args.output)
+        evaluate(
+            spark, args.ground_truth, args.gold_dir, args.quarantine_dir, args.output,
+            through_date=args.through_date,
+        )
     finally:
         spark.stop()
 

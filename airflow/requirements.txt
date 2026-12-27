@@ -1,0 +1,9 @@
+# Packages the pipeline needs inside the Airflow image.
+# Not the full requirements.txt: the dashboard (Streamlit) runs outside Airflow,
+# and leaving it out avoids version clashes with Airflow's own dependencies.
+Faker==37.6.0
+numpy==2.2.6
+pandas==2.3.3
+pyarrow==26.0.1
+pyspark==4.2.1
+pytest==8.4.2

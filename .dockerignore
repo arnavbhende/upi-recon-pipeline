@@ -1,0 +1,7 @@
+# Only airflow/requirements.txt is copied into the image; keep the build context small.
+.git
+.venv
+data
+**/__pycache__
+.pytest_cache
+spark-warehouse
