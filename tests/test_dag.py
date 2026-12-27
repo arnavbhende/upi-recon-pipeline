@@ -17,7 +17,8 @@ DAG_FOLDER = Path(__file__).resolve().parents[1] / "airflow" / "dags"
 def dag():
     from airflow.dag_processing.dagbag import DagBag
 
-    bag = DagBag(dag_folder=str(DAG_FOLDER), include_examples=False)
+    # Example DAGs are off through AIRFLOW__CORE__LOAD_EXAMPLES in compose.yaml.
+    bag = DagBag(dag_folder=str(DAG_FOLDER))
     assert bag.import_errors == {}
     return bag.get_dag("upi_recon_daily")
 
